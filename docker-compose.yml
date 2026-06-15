@@ -1,0 +1,81 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: sih_postgres_db
+    restart: always
+    environment:
+      POSTGRES_USER: sih_user
+      POSTGRES_PASSWORD: sih_secure_password_101
+      POSTGRES_DB: sih_rag_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sih_user -d sih_rag_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  chroma:
+    image: chromadb/chroma:0.5.0
+    container_name: sih_chroma_db
+    restart: always
+    ports:
+      - "8080:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - ALLOW_RESET=TRUE
+      - IS_PERSISTENT=TRUE
+      - CHROMA_SERVER_AUTH_PROVIDER=
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sih_fastapi_backend
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://sih_user:sih_secure_password_101@db:5432/sih_rag_db
+      - CHROMA_HOST=chroma
+      - CHROMA_PORT=8000
+      - JWT_SECRET=sih_jwt_secret_token_key_2026_super_secure
+      - UPLOAD_DIR=/app/uploads
+      - MODEL_DIR=/app/models
+    volumes:
+      - backend_uploads:/app/uploads
+      - backend_models:/app/models
+    depends_on:
+      db:
+        condition: service_healthy
+      chroma:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sih_nextjs_frontend
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  chroma_data:
+  backend_uploads:
+  backend_models:
